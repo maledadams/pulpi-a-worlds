@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type RefObject } from "react";
 import { AdminPanel, AdminShell, AdminTag } from "@/components/admin/AdminShell";
 import {  AdminButton,
   AdminCheckbox,
+  AdminFilterGroup,
   AdminEmptyState,
   AdminField,
   AdminInput,
@@ -16,6 +17,13 @@ import { enforceAdminAccess } from "@/lib/admin-access";
 import { getAdminCategories } from "@/lib/admin-content";
 import { getAdminErrorMessage } from "@/lib/admin-errors";
 import { matchesAdminSearch } from "@/lib/admin-search";
+import {
+  ADMIN_PRODUCT_FILTER_GROUPS,
+  NO_ADMIN_PRODUCT_FILTERS,
+  adminProductSearchParts,
+  matchesAdminProductFilters,
+  type AdminProductFilters,
+} from "@/lib/admin-product-filters";
 import { adjustAdminStock, getAdminStockData, saveAdminCatalogProduct } from "@/lib/catalog";
 import { formatPrice } from "@/data/products";
 import { getVibeLabel } from "@/lib/admin-service";
@@ -44,6 +52,19 @@ const LOW_STOCK_THRESHOLD = 4;
 
 function hasLowStock(product: AdminProductRecord) {
   return product.variants.some((variant) => Math.max(0, variant.quantityAvailable ?? 0) <= LOW_STOCK_THRESHOLD);
+}
+
+// Same stock options as Productos, plus the page's old "stock bajo" (any one size
+// at 4 or fewer), kept as "Alguna talla baja" since it also catches a sold-out size.
+type StockFilter = AdminProductFilters["stock"] | "talla-baja";
+const STOCK_FILTER_OPTIONS: Array<{ id: StockFilter; label: string }> = [
+  ...ADMIN_PRODUCT_FILTER_GROUPS.stock,
+  { id: "talla-baja", label: "Alguna talla baja (≤4)" },
+];
+
+function matchesStockFilter(product: AdminProductRecord, filter: StockFilter) {
+  if (filter === "talla-baja") return hasLowStock(product);
+  return matchesAdminProductFilters(product, { ...NO_ADMIN_PRODUCT_FILTERS, stock: filter });
 }
 
 function categoryLabel(categories: AdminCategoryRecord[], categoryId: string) {
@@ -78,7 +99,7 @@ function AdminStockPage() {
   const [selectedId, setSelectedId] = useState(initial.products[0]?.id ?? "");
   const [draft, setDraft] = useState<AdminProductRecord | null>(initial.products[0] ? cloneProduct(initial.products[0]) : null);
   const [query, setQuery] = useState("");
-  const [lowStockOnly, setLowStockOnly] = useState(false);
+  const [stockFilter, setStockFilter] = useState<StockFilter>("all");
   const [quantity, setQuantity] = useState(1);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -93,11 +114,15 @@ function AdminStockPage() {
   const safeMovementPage = Math.min(movementPage, movementPages - 1);
   const pagedMovements = movements.slice(safeMovementPage * 8, safeMovementPage * 8 + 8);
 
-  const filtered = useMemo(() => {
-    return products
-      .filter((product) => matchesAdminSearch([product.name, product.slug, product.id], query))
-      .filter((product) => !lowStockOnly || hasLowStock(product));
-  }, [products, query, lowStockOnly]);
+  const productsById = useMemo(() => new Map(products.map((product) => [product.id, product])), [products]);
+  const searched = useMemo(
+    () => products.filter((product) => matchesAdminSearch(adminProductSearchParts(product, productsById), query)),
+    [products, productsById, query],
+  );
+  const filtered = useMemo(
+    () => searched.filter((product) => matchesStockFilter(product, stockFilter)),
+    [searched, stockFilter],
+  );
   // Sets selectedId together with draft in the same event instead of
   // changing selectedId and letting the effect below catch up next render.
   // That one-render lag meant the autosave hook's resetKey (selectedId)
@@ -211,15 +236,21 @@ function AdminStockPage() {
         >
         <AdminPanel title="Productos">
           <AdminInput value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar producto" />
-          <button
-            type="button"
-            onClick={() => setLowStockOnly((current) => !current)}
-            className={`mt-2 w-full rounded-full px-3 py-1.5 text-[13px] font-medium transition-colors ${
-              lowStockOnly ? "border-transparent bg-[var(--admin-select)] text-[var(--admin-on-invert)]" : "bg-[var(--admin-soft)] text-[var(--admin-muted)] hover:bg-[var(--admin-soft-hover)]"
-            }`}
-          >
-            {lowStockOnly ? "Mostrando solo stock bajo" : "Filtrar solo stock bajo"}
-          </button>
+          <div className="mt-3">
+            <AdminFilterGroup
+              label="Stock"
+              layout="grid"
+              options={STOCK_FILTER_OPTIONS}
+              value={stockFilter}
+              onChange={setStockFilter}
+              counts={Object.fromEntries(
+                STOCK_FILTER_OPTIONS.filter((option) => option.id !== "all").map((option) => [
+                  option.id,
+                  searched.filter((product) => matchesStockFilter(product, option.id)).length,
+                ]),
+              )}
+            />
+          </div>
           <div className="mt-3 grid max-h-[70vh] gap-2 overflow-y-auto pr-1">
             {filtered.map((product) => {
               const lowStock = hasLowStock(product);

@@ -19,6 +19,7 @@ import { useAdminAutosave } from "@/hooks/use-admin-autosave";
 import { enforceAdminAccess } from "@/lib/admin-access";
 import { getAdminErrorMessage } from "@/lib/admin-errors";
 import { matchesAdminSearch } from "@/lib/admin-search";
+import { adminProductSearchParts } from "@/lib/admin-product-filters";
 import {
   deleteAdminCollection,
   getAdminCategories,
@@ -121,7 +122,7 @@ function AdminCollectionsPage() {
   }, [draft, products]);
   const filteredAssignableProducts = useMemo(() => {
     return assignableProducts.filter((product) =>
-      matchesAdminSearch([product.name, product.id, product.slug, ...product.tags], productQuery),
+      matchesAdminSearch(adminProductSearchParts(product), productQuery),
     );
   }, [assignableProducts, productQuery]);
 

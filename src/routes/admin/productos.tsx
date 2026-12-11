@@ -7,6 +7,7 @@ import {  AdminButton,
   AdminCheckbox,
   AdminEmptyState,
   AdminField,
+  AdminFilterGroup,
   AdminInput,
   AdminPagination,
   AdminSectionLabel,
@@ -25,6 +26,19 @@ import { cn } from "@/lib/utils";
 import { enforceAdminAccess } from "@/lib/admin-access";
 import { getAdminErrorMessage } from "@/lib/admin-errors";
 import { matchesAdminSearch } from "@/lib/admin-search";
+import {
+  ADMIN_PRODUCT_FILTER_GROUPS,
+  ADMIN_PRODUCT_FILTER_GROUP_LABELS,
+  NO_ADMIN_PRODUCT_FILTERS,
+  adminProductSearchParts,
+  countAdminProductFilterOptions,
+  hasAdminProductFilters,
+  matchesAdminProductFilters,
+  matchesAdminProductScope,
+  rankExactAdminMatchesFirst,
+  type AdminProductFilterGroup,
+  type AdminProductFilters,
+} from "@/lib/admin-product-filters";
 import { compressImageForUpload } from "@/lib/image-resize";
 import {
   deleteAdminProductImage,
@@ -235,6 +249,7 @@ function AdminProductsPage() {
   const [rows, setRows] = useState(() => products.map(cloneProduct));
   const [query, setQuery] = useState("");
   const [scope, setScope] = useState<"all" | "moon" | "sunshine" | "men">("all");
+  const [filters, setFilters] = useState<AdminProductFilters>(NO_ADMIN_PRODUCT_FILTERS);
   const [page, setPage] = useState(0);
   const [selectedId, setSelectedId] = useState(products[0]?.id ?? "");
   const [draft, setDraft] = useState<AdminProductRecord | null>(products[0] ? cloneProduct(products[0]) : null);
@@ -256,14 +271,23 @@ function AdminProductsPage() {
   const [motherQuery, setMotherQuery] = useState("");
   const rowsById = useMemo(() => new Map(rows.map((product) => [product.id, product])), [rows]);
 
+  // Search and store first; the filters' counts are taken from this set.
+  const searched = useMemo(
+    () =>
+      rows.filter(
+        (product) =>
+          matchesAdminProductScope(product, scope) &&
+          matchesAdminSearch(adminProductSearchParts(product, rowsById), query),
+      ),
+    [rows, rowsById, query, scope],
+  );
+  const filterCounts = useMemo(() => countAdminProductFilterOptions(searched, filters), [searched, filters]);
+
   const filtered = useMemo(() => {
-    const matches = rows.filter((product) => {
-      const matchesScope = scope === "all" || product.vibe === scope;
-      return (
-        matchesScope &&
-        matchesAdminSearch([product.name, product.slug, product.id, ...product.categories], query)
-      );
-    });
+    const matches = rankExactAdminMatchesFirst(
+      searched.filter((product) => matchesAdminProductFilters(product, filters)),
+      query,
+    );
     // Sub-products are listed right under their mother.
     const matchIds = new Set(matches.map((product) => product.id));
     const subsByMother = new Map<string, AdminProductRecord[]>();
@@ -274,7 +298,7 @@ function AdminProductsPage() {
     return matches.flatMap((product) =>
       product.motherId && matchIds.has(product.motherId) ? [] : [product, ...(subsByMother.get(product.id) ?? [])],
     );
-  }, [rows, query, scope]);
+  }, [searched, filters, query]);
 
   // "Convertir": turns existing products into sub-products of a mother. Step 1
   // picks the mother, step 2 the children; the shared family rules
@@ -293,10 +317,10 @@ function AdminProductsPage() {
         .filter(
           (product) =>
             (convertStep !== "children" || product.id !== convertMother?.id) &&
-            matchesAdminSearch([product.name, product.id, product.slug], convertQuery),
+            matchesAdminSearch(adminProductSearchParts(product, rowsById), convertQuery),
         )
         .slice(0, 40),
-    [savedRows, convertStep, convertMother, convertQuery],
+    [savedRows, convertStep, convertMother, convertQuery, rowsById],
   );
   const pickedProducts = convertPicked.flatMap((id) => rowsById.get(id) ?? []);
   const childBlock = (candidate: AdminProductRecord) =>
@@ -360,10 +384,10 @@ function AdminProductsPage() {
           (product) =>
             !product.motherId &&
             persistedIds.has(product.id) &&
-            matchesAdminSearch([product.name, product.id, product.slug], motherQuery),
+            matchesAdminSearch(adminProductSearchParts(product, rowsById), motherQuery),
         )
         .slice(0, 8),
-    [rows, persistedIds, motherQuery],
+    [rows, persistedIds, motherQuery, rowsById],
   );
 
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -392,19 +416,22 @@ function AdminProductsPage() {
 
   useEffect(() => {
     setPage(0);
-  }, [query, scope]);
+  }, [query, scope, filters]);
 
+  // The open product stays open while the search or filters change, and after
+  // a save that takes it out of the list (unhiding one under "Ocultos"): the
+  // editor used to jump to the list's first product mid-task. A new product
+  // is picked only when the open one no longer exists (deleted) or none is open.
+  const selectedInList = filtered.some((product) => product.id === selectedId);
   useEffect(() => {
+    if (rows.some((product) => product.id === selectedId)) return;
     if (!filtered.length) {
       setSelectedId("");
       setDraft(null);
       return;
     }
-
-    if (!filtered.some((product) => product.id === selectedId)) {
-      setSelectedId(filtered[0]!.id);
-    }
-  }, [filtered, selectedId]);
+    setSelectedId(filtered[0]!.id);
+  }, [filtered, rows, selectedId]);
 
   useEffect(() => {
     if (!selected) {
@@ -878,12 +905,52 @@ function AdminProductsPage() {
             <AdminInput
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Buscar por nombre, slug, id o categoria"
+              placeholder="Buscar por nombre, categoria, color o id (tambien: agotado, oculto, nuevo, oferta)"
             />
-            <div className="shrink-0 px-1 py-2.5 text-sm text-[var(--admin-faint)]">
-              {filtered.length} resultados
+            <div className="flex shrink-0 items-center gap-3 px-1 py-2.5 text-sm text-[var(--admin-faint)]">
+              <span>{filtered.length === 1 ? "1 resultado" : `${filtered.length} resultados`}</span>
+              {hasAdminProductFilters(filters) ? (
+                <button
+                  type="button"
+                  onClick={() => setFilters(NO_ADMIN_PRODUCT_FILTERS)}
+                  className="font-semibold text-[var(--admin-muted)] underline underline-offset-2 hover:text-[var(--admin-ink)]"
+                >
+                  Limpiar filtros
+                </button>
+              ) : null}
             </div>
           </div>
+
+          <div className="mb-4 grid gap-3 amd:grid-cols-2 a2xl:grid-cols-[1.4fr_1fr_1fr_1fr]">
+            {(Object.keys(ADMIN_PRODUCT_FILTER_GROUPS) as AdminProductFilterGroup[]).map((group) => (
+              <AdminFilterGroup
+                key={group}
+                label={ADMIN_PRODUCT_FILTER_GROUP_LABELS[group]}
+                options={ADMIN_PRODUCT_FILTER_GROUPS[group]}
+                value={filters[group]}
+                onChange={(value) => setFilters((current) => ({ ...current, [group]: value }))}
+                counts={{ ...filterCounts[group], all: undefined }}
+              />
+            ))}
+          </div>
+
+          {draft && selected && !selectedInList ? (
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[var(--admin-soft)] px-3 py-2 text-xs text-[var(--admin-muted)]">
+              <span>
+                Sigue abierto abajo: <span className="font-semibold text-[var(--admin-ink)]">{selected.name || selected.id}</span>{" "}
+                (no coincide con la busqueda o los filtros).
+              </span>
+              {filtered[0] ? (
+                <button
+                  type="button"
+                  onClick={() => setSelectedId(filtered[0]!.id)}
+                  className="font-semibold underline underline-offset-2 hover:text-[var(--admin-ink)]"
+                >
+                  Abrir el primero de la lista
+                </button>
+              ) : null}
+            </div>
+          ) : null}
 
           {!paged.length ? (
             <AdminEmptyState
@@ -1156,7 +1223,14 @@ function AdminProductsPage() {
                   </AdminField>
 
                   <div className="grid gap-3 amd:grid-cols-2 axl:grid-cols-3">
-                    <AdminCheckbox label="Disponible" checked={draft.available} onCheckedChange={(checked) => updateDraft("available", checked)} />
+                    <AdminCheckbox
+                      label="Disponible"
+                      checked={draft.available}
+                      onCheckedChange={(checked) => updateDraft("available", checked)}
+                      // Saved as available only while some size has stock (catalog normalizeProduct),
+                      // so ticking it on a product with 0 units did nothing and said nothing.
+                      hint={(draft.stock ?? 0) <= 0 ? "Sin stock: añade unidades en Stock." : undefined}
+                    />
                     <AdminCheckbox label="Ocultar de la tienda" checked={draft.hidden} onCheckedChange={(checked) => updateDraft("hidden", checked)} />
                     <AdminCheckbox disabled={isSub} label="Destacado" checked={draft.featured} onCheckedChange={(checked) => updateDraft("featured", checked)} />
                     <AdminCheckbox label="Nuevo" checked={draft.newArrival} onCheckedChange={(checked) => updateDraft("newArrival", checked)} />

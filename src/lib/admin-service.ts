@@ -6,6 +6,7 @@ import {
   type Product,
   type Vibe,
 } from "@/data/products";
+import { adminStockState } from "@/lib/admin-product-filters";
 import { getCategorySizeFormat, normalizeSizeList } from "@/lib/product-sizing";
 import type {
   AdminAnnouncementRecord,
@@ -613,15 +614,15 @@ export function formatAdminInquiryChannel(channel: AdminInquiryChannel) {
 }
 
 export function getInventoryStatus(product: AdminProductRecord) {
-  if (!product.available || (product.stock ?? 0) <= 0) return "Agotado";
-  if ((product.stock ?? 0) <= 4) return "Poco stock";
-  return "Disponible";
+  return { agotado: "Agotado", poco: "Poco stock", disponible: "Disponible" }[adminStockState(product)];
 }
 
 export function getInventoryStatusTone(product: AdminProductRecord) {
-  if (!product.available || (product.stock ?? 0) <= 0) return "bg-[var(--admin-cocoa-soft)] text-[var(--admin-cocoa)]";
-  if ((product.stock ?? 0) <= 4) return "bg-[var(--admin-warn-soft)] text-[var(--admin-warn)]";
-  return "bg-[var(--admin-ok-soft)] text-[var(--admin-ok)]";
+  return {
+    agotado: "bg-[var(--admin-cocoa-soft)] text-[var(--admin-cocoa)]",
+    poco: "bg-[var(--admin-warn-soft)] text-[var(--admin-warn)]",
+    disponible: "bg-[var(--admin-ok-soft)] text-[var(--admin-ok)]",
+  }[adminStockState(product)];
 }
 
 export function getAdminCollectionProducts(collection: AdminCollectionRecord) {

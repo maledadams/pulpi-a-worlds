@@ -7,7 +7,7 @@
  * query and strips accents on both sides so word order and accents stop
  * mattering, while still requiring every typed word to match somewhere.
  */
-function normalizeSearchText(value: string): string {
+export function normalizeSearchText(value: string): string {
   return value
     .normalize("NFD")
     .replace(/[̀-ͯ]/g, "")

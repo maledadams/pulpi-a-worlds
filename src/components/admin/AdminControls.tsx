@@ -198,6 +198,69 @@ export function AdminTabs<T extends string>({
   );
 }
 
+/**
+ * One labelled row of mutually exclusive filter options (Stock, Visibilidad...).
+ * `counts` shows how many items each option would leave; an option that would
+ * leave none is dimmed but still clickable.
+ */
+export function AdminFilterGroup<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+  counts,
+  layout = "row",
+}: {
+  label: string;
+  options: ReadonlyArray<{ id: T; label: string }>;
+  value: T;
+  onChange: (id: T) => void;
+  counts?: Partial<Record<T, number>>;
+  /** "grid": two per line, for narrow side panels (a lone last option spans both). */
+  layout?: "row" | "grid";
+}) {
+  return (
+    <div className="grid min-w-0 content-start gap-1.5">
+      <span className="text-xs font-semibold text-[var(--admin-faint)]">{label}</span>
+      <div
+        role="group"
+        aria-label={label}
+        className={cn(
+          "gap-1 rounded-xl bg-[var(--admin-soft)] p-1",
+          layout === "grid" ? "grid grid-cols-2 [&>*:last-child:nth-child(odd)]:col-span-2" : "flex flex-wrap",
+        )}
+      >
+        {options.map((option) => {
+          const active = value === option.id;
+          const count = counts?.[option.id];
+          return (
+            <button
+              key={option.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onChange(option.id)}
+              className={cn(
+                "inline-flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors duration-150",
+                active
+                  ? "bg-[var(--admin-select)] text-[var(--admin-on-invert)] shadow-sm"
+                  : "text-[var(--admin-muted)] hover:bg-[var(--admin-surface)] hover:text-[var(--admin-ink)]",
+                !active && count === 0 && "opacity-50",
+              )}
+            >
+              {option.label}
+              {count === undefined ? null : (
+                <span className={cn("text-[11px] tabular-nums", active ? "opacity-75" : "text-[var(--admin-faint)]")}>
+                  {count}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function AdminField({
   label,
   hint,

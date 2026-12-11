@@ -18,6 +18,7 @@ import { useAdminAutosave } from "@/hooks/use-admin-autosave";
 import { enforceAdminAccess } from "@/lib/admin-access";
 import { getAdminErrorMessage } from "@/lib/admin-errors";
 import { matchesAdminSearch } from "@/lib/admin-search";
+import { adminProductSearchParts, rankExactAdminMatchesFirst } from "@/lib/admin-product-filters";
 import { getAdminCatalogProducts } from "@/lib/catalog";
 import { formatPrice } from "@/data/products";
 import { formatAdminInquiryChannel, formatAdminInquiryStatus } from "@/lib/admin-service";
@@ -135,9 +136,10 @@ function ProductSearchField({
   onQueryChange: (value: string) => void;
 }) {
   const matches = useMemo(() => {
-    return products
-      .filter((entry) => matchesAdminSearch([entry.name, entry.id, entry.slug], line.productQuery))
-      .slice(0, 6);
+    return rankExactAdminMatchesFirst(
+      products.filter((entry) => matchesAdminSearch(adminProductSearchParts(entry), line.productQuery)),
+      line.productQuery,
+    ).slice(0, 6);
   }, [line.productQuery, products]);
 
   return (
